@@ -45,6 +45,13 @@ def get_all_folders(bucket: str, prefix: str) -> List[str]:
 def get_folders_between_timestamp(
     bucket_list: List[str], start_time: str, end_time: str
 ) -> List[int]:
+    """Select folder timestamps for a range, including the preceding folder.
+
+    Return integer timestamps, or an empty list if no folders are supplied.
+    """
+    if not bucket_list:
+        return []
+
     bucket_list = [int(bucket) for bucket in bucket_list]
     start_index = 0
     end_index = len(bucket_list) - 1
