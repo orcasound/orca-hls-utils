@@ -27,7 +27,6 @@ def get_readable_clipname(hydrophone_id, cliptime_utc):
     return hydrophone_id + "_" + clipname, date
 
 
-# TODO: Handle date ranges that don't exist
 class DateRangeHLSStream:
     """
     stream_base = 'https://s3-us-west-2.amazonaws.com/streaming-orcasound-net/rpi_orcasound_lab' # noqa
@@ -64,7 +63,6 @@ class DateRangeHLSStream:
         self.wav_dir = wav_dir
         self.overwrite_output = overwrite_output
         self.real_time = real_time
-        self.is_end_of_stream = False
         self.audio_offset = audio_offset
 
         # Create wav dir if necessary
@@ -105,8 +103,30 @@ class DateRangeHLSStream:
 
         self.current_folder_index = 0
         self.current_clip_start_time = self.start_unix_time
+        self.is_end_of_stream = not self.valid_folders
+        if self.valid_folders:
+            self.current_clip_start_time = max(
+                int(self.start_unix_time), self.valid_folders[0]
+            )
+
+    def _advance_to_next_folder(self):
+        next_folder_index = self.current_folder_index + 1
+        if next_folder_index >= len(self.valid_folders):
+            self.is_end_of_stream = True
+            return
+
+        self.current_folder_index = next_folder_index
+        self.current_clip_start_time = self.valid_folders[next_folder_index]
 
     def get_next_clip(self, current_clip_name=None):
+        """Return a clip tuple or ``(None, None, None)`` when no clip is ready.
+
+        After a no-clip result, use ``is_stream_over()`` to tell whether
+        there is another folder to try.
+        """
+        if self.is_stream_over():
+            return None, None, None
+
         # Get current folder
         current_folder = int(self.valid_folders[self.current_folder_index])
 
@@ -130,6 +150,10 @@ class DateRangeHLSStream:
         )
         stream_obj = m3u8.load(stream_url)
         num_total_segments = len(stream_obj.segments)
+        if not num_total_segments:
+            self._advance_to_next_folder()
+            return None, None, None
+
         target_duration = round(
             sum([item.duration for item in stream_obj.segments])
             / num_total_segments,
@@ -157,16 +181,11 @@ class DateRangeHLSStream:
         )
         segment_end_index = segment_start_index + num_segments_in_wav_duration
 
-        if segment_end_index > num_total_segments:
-            # move to the next folder and increment the
-            # current_clip_start_time to the new
-            self.current_folder_index += 1
-            if self.current_folder_index >= len(self.valid_folders):
-                # No more folders available
-                return None, None, None
-            self.current_clip_start_time = self.valid_folders[
-                self.current_folder_index
-            ]
+        if (
+            segment_start_index >= num_total_segments
+            or segment_end_index > num_total_segments
+        ):
+            self._advance_to_next_folder()
             return None, None, None
 
         # Compute the actual clip start from playlist segment indices,
@@ -248,5 +267,7 @@ class DateRangeHLSStream:
         return wav_file_path, clip_start_time, current_clip_name
 
     def is_stream_over(self):
-        # returns true or false based on whether the stream is over
-        return int(self.current_clip_start_time) >= int(self.end_unix_time)
+        """Return whether the date range or its available folders are spent."""
+        return self.is_end_of_stream or (
+            int(self.current_clip_start_time) >= int(self.end_unix_time)
+        )

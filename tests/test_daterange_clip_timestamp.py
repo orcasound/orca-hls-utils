@@ -53,16 +53,11 @@ def _expected_clip_start(
 
 
 def _install_offline_stream_fakes(
-    monkeypatch, folder_epoch, num_segments=30, duration=10.0
+    monkeypatch, folders, num_segments=30, duration=10.0
 ):
     monkeypatch.setattr(
         "orca_hls_utils.DateRangeHLSStream.s3_utils.get_all_folders",
-        lambda *args, **kwargs: [str(folder_epoch)],
-    )
-    monkeypatch.setattr(
-        "orca_hls_utils.DateRangeHLSStream.s3_utils."
-        "get_folders_between_timestamp",
-        lambda folders, start, end: [int(folder_epoch)],
+        lambda *args, **kwargs: [str(folder) for folder in folders],
     )
     monkeypatch.setattr(
         "orca_hls_utils.DateRangeHLSStream.m3u8.load",
@@ -102,10 +97,14 @@ def _make_stream(
     audio_offset=2,
     num_segments=30,
     duration=10.0,
+    folders=None,
+    end_unix=None,
 ):
-    _install_offline_stream_fakes(
-        monkeypatch, folder_epoch, num_segments, duration
-    )
+    if folders is None:
+        folders = [folder_epoch]
+    if end_unix is None:
+        end_unix = request_unix + polling_interval
+    _install_offline_stream_fakes(monkeypatch, folders, num_segments, duration)
     stream_base = (
         "https://s3-us-west-2.amazonaws.com/audio-orcasound-net/"
         "rpi_orcasound_lab"
@@ -114,7 +113,7 @@ def _make_stream(
         stream_base,
         polling_interval,
         request_unix,
-        request_unix + polling_interval,
+        end_unix,
         str(tmp_path),
         audio_offset=audio_offset,
     )
@@ -210,8 +209,9 @@ def test_get_next_clip_aligned_request_matches_segment_start(
 
 
 @pytest.mark.tests
-def test_get_next_clip_returns_none_when_playlist_too_short(
-    monkeypatch, tmp_path
+@pytest.mark.parametrize("num_segments", [0, 4, 5])
+def test_get_next_clip_ends_stream_when_last_playlist_cannot_supply_clip(
+    monkeypatch, tmp_path, num_segments
 ):
     folder_epoch = 1700000000
     request_unix = folder_epoch + 43
@@ -220,9 +220,116 @@ def test_get_next_clip_returns_none_when_playlist_too_short(
         tmp_path,
         folder_epoch,
         request_unix,
-        num_segments=4,
+        num_segments=num_segments,
     )
-    wav_path, clip_start, clip_end = stream.get_next_clip()
-    assert wav_path is None
-    assert clip_start is None
-    assert clip_end is None
+    assert stream.get_next_clip() == (None, None, None)
+    assert stream.is_stream_over()
+    assert stream.get_next_clip() == (None, None, None)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.tests
+def test_get_next_clip_with_no_folders(monkeypatch, tmp_path):
+    folder_epoch = 1700000000
+    stream = _make_stream(
+        monkeypatch, tmp_path, folder_epoch, folder_epoch + 43, folders=[]
+    )
+
+    def unexpected_load(url):
+        pytest.fail("No playlist should be loaded without an available folder")
+
+    monkeypatch.setattr(
+        "orca_hls_utils.DateRangeHLSStream.m3u8.load", unexpected_load
+    )
+    assert stream.is_stream_over()
+    assert stream.get_next_clip() == (None, None, None)
+
+
+@pytest.mark.tests
+def test_get_next_clip_before_first_folder(monkeypatch, tmp_path):
+    folder_epoch = 1700000000
+    stream = _make_stream(
+        monkeypatch,
+        tmp_path,
+        folder_epoch,
+        folder_epoch - 200,
+        end_unix=folder_epoch + 60,
+    )
+
+    wav_path, clip_start, _ = stream.get_next_clip()
+    _, expected_start = datetime_utils.get_clip_name_from_unix_time(
+        "rpi-orcasound-lab", folder_epoch + stream.audio_offset
+    )
+    assert clip_start == expected_start
+    assert Path(wav_path).read_bytes() == b"RIFF"
+    assert stream.is_stream_over()
+
+
+@pytest.mark.tests
+def test_get_next_clip_before_all_folders_is_exhausted(monkeypatch, tmp_path):
+    folder_epoch = 1700000000
+    stream = _make_stream(
+        monkeypatch,
+        tmp_path,
+        folder_epoch,
+        folder_epoch - 200,
+        end_unix=folder_epoch - 100,
+    )
+    monkeypatch.setattr(
+        "orca_hls_utils.DateRangeHLSStream.m3u8.load",
+        lambda url: pytest.fail("No playlist should be loaded"),
+    )
+    assert stream.is_stream_over()
+    assert stream.get_next_clip() == (None, None, None)
+    assert stream.get_next_clip() == (None, None, None)
+
+
+@pytest.mark.tests
+def test_get_next_clip_does_not_reload_after_date_range(monkeypatch, tmp_path):
+    folder_epoch = 1700000000
+    request_unix = folder_epoch + 52
+    stream = _make_stream(monkeypatch, tmp_path, folder_epoch, request_unix)
+
+    wav_path, _, _ = stream.get_next_clip()
+    assert Path(wav_path).read_bytes() == b"RIFF"
+    assert stream.is_stream_over()
+    assert not stream.is_end_of_stream
+    monkeypatch.setattr(
+        "orca_hls_utils.DateRangeHLSStream.m3u8.load",
+        lambda url: pytest.fail("Exhausted stream must not reload a playlist"),
+    )
+    assert stream.get_next_clip() == (None, None, None)
+    assert stream.get_next_clip() == (None, None, None)
+
+
+@pytest.mark.tests
+@pytest.mark.parametrize("num_segments", [0, 4, 5])
+def test_get_next_clip_advances_to_next_folder(
+    monkeypatch, tmp_path, num_segments
+):
+    folder_epoch = 1700000000
+    next_folder = folder_epoch + 120
+    stream = _make_stream(
+        monkeypatch,
+        tmp_path,
+        folder_epoch,
+        folder_epoch + 43,
+        folders=[folder_epoch, next_folder],
+        end_unix=next_folder + 60,
+    )
+    monkeypatch.setattr(
+        "orca_hls_utils.DateRangeHLSStream.m3u8.load",
+        lambda url: _FakePlaylist(
+            num_segments if url.endswith(f"/{folder_epoch}/live.m3u8") else 6
+        ),
+    )
+
+    assert stream.get_next_clip() == (None, None, None)
+    assert not stream.is_stream_over()
+    assert stream.current_clip_start_time == next_folder
+    wav_path, clip_start, _ = stream.get_next_clip()
+    _, expected_start = datetime_utils.get_clip_name_from_unix_time(
+        "rpi-orcasound-lab", next_folder + stream.audio_offset
+    )
+    assert clip_start == expected_start
+    assert Path(wav_path).read_bytes() == b"RIFF"
