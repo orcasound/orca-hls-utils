@@ -246,6 +246,63 @@ def test_get_next_clip_with_no_folders(monkeypatch, tmp_path):
 
 
 @pytest.mark.tests
+def test_get_next_clip_before_first_folder(monkeypatch, tmp_path):
+    folder_epoch = 1700000000
+    stream = _make_stream(
+        monkeypatch,
+        tmp_path,
+        folder_epoch,
+        folder_epoch - 200,
+        end_unix=folder_epoch + 60,
+    )
+
+    wav_path, clip_start, _ = stream.get_next_clip()
+    _, expected_start = datetime_utils.get_clip_name_from_unix_time(
+        "rpi-orcasound-lab", folder_epoch + stream.audio_offset
+    )
+    assert clip_start == expected_start
+    assert Path(wav_path).read_bytes() == b"RIFF"
+    assert stream.is_stream_over()
+
+
+@pytest.mark.tests
+def test_get_next_clip_before_all_folders_is_exhausted(monkeypatch, tmp_path):
+    folder_epoch = 1700000000
+    stream = _make_stream(
+        monkeypatch,
+        tmp_path,
+        folder_epoch,
+        folder_epoch - 200,
+        end_unix=folder_epoch - 100,
+    )
+    monkeypatch.setattr(
+        "orca_hls_utils.DateRangeHLSStream.m3u8.load",
+        lambda url: pytest.fail("No playlist should be loaded"),
+    )
+    assert stream.is_stream_over()
+    assert stream.get_next_clip() == (None, None, None)
+    assert stream.get_next_clip() == (None, None, None)
+
+
+@pytest.mark.tests
+def test_get_next_clip_does_not_reload_after_date_range(monkeypatch, tmp_path):
+    folder_epoch = 1700000000
+    request_unix = folder_epoch + 52
+    stream = _make_stream(monkeypatch, tmp_path, folder_epoch, request_unix)
+
+    wav_path, _, _ = stream.get_next_clip()
+    assert Path(wav_path).read_bytes() == b"RIFF"
+    assert stream.is_stream_over()
+    assert not stream.is_end_of_stream
+    monkeypatch.setattr(
+        "orca_hls_utils.DateRangeHLSStream.m3u8.load",
+        lambda url: pytest.fail("Exhausted stream must not reload a playlist"),
+    )
+    assert stream.get_next_clip() == (None, None, None)
+    assert stream.get_next_clip() == (None, None, None)
+
+
+@pytest.mark.tests
 @pytest.mark.parametrize("num_segments", [0, 4, 5])
 def test_get_next_clip_advances_to_next_folder(
     monkeypatch, tmp_path, num_segments

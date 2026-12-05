@@ -47,7 +47,7 @@ def get_folders_between_timestamp(
 ) -> List[int]:
     """Select folder timestamps for a range, including the preceding folder.
 
-    Return integer timestamps, or an empty list if no folders are supplied.
+    Return integer timestamps, or an empty list if no folders overlap.
     """
     if not bucket_list:
         return []
@@ -63,6 +63,6 @@ def get_folders_between_timestamp(
         if start_index == len(bucket_list):
             break
 
-    while int(bucket_list[end_index]) > int(end_time):
+    while end_index >= 0 and bucket_list[end_index] > int(end_time):
         end_index -= 1
-    return bucket_list[start_index - 1 : end_index + 1]
+    return bucket_list[max(0, start_index - 1) : end_index + 1]

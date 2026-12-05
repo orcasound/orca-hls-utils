@@ -104,6 +104,10 @@ class DateRangeHLSStream:
         self.current_folder_index = 0
         self.current_clip_start_time = self.start_unix_time
         self.is_end_of_stream = not self.valid_folders
+        if self.valid_folders:
+            self.current_clip_start_time = max(
+                int(self.start_unix_time), self.valid_folders[0]
+            )
 
     def _advance_to_next_folder(self):
         next_folder_index = self.current_folder_index + 1
@@ -120,7 +124,7 @@ class DateRangeHLSStream:
         After a no-clip result, use ``is_stream_over()`` to tell whether
         there is another folder to try.
         """
-        if self.is_end_of_stream:
+        if self.is_stream_over():
             return None, None, None
 
         # Get current folder
