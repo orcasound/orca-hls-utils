@@ -8,12 +8,14 @@ rather than a copy of the requested time.
 
 import math
 import os
-from datetime import datetime
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
+import pytz
 
-from orca_hls_utils import datetime_utils
 from orca_hls_utils.DateRangeHLSStream import DateRangeHLSStream
 
 
@@ -35,12 +37,7 @@ def _expected_clip_start(
     folder_epoch, request_unix, target_duration, polling_interval, audio_offset
 ):
     """Mirror HLSStream / DateRangeHLSStream playlist start math."""
-    time_since_folder_start = (
-        datetime_utils.get_difference_between_times_in_seconds(
-            request_unix, folder_epoch
-        )
-        - audio_offset
-    )
+    time_since_folder_start = request_unix - folder_epoch - audio_offset
     segment_start_index = math.ceil(time_since_folder_start / target_duration)
     num_segments_in_wav_duration = math.ceil(
         polling_interval / target_duration
@@ -102,6 +99,7 @@ def _make_stream(
     audio_offset=2,
     num_segments=30,
     duration=10.0,
+    output_timezone=None,
 ):
     _install_offline_stream_fakes(
         monkeypatch, folder_epoch, num_segments, duration
@@ -110,6 +108,9 @@ def _make_stream(
         "https://s3-us-west-2.amazonaws.com/audio-orcasound-net/"
         "rpi_orcasound_lab"
     )
+    timezone_options = (
+        {"output_timezone": output_timezone} if output_timezone else {}
+    )
     return DateRangeHLSStream(
         stream_base,
         polling_interval,
@@ -117,6 +118,7 @@ def _make_stream(
         request_unix + polling_interval,
         str(tmp_path),
         audio_offset=audio_offset,
+        **timezone_options,
     )
 
 
@@ -143,16 +145,13 @@ def test_get_next_clip_returns_playlist_aligned_start(
         polling_interval,
         audio_offset,
     )
-    expected_name, expected_clip_start = (
-        datetime_utils.get_clip_name_from_unix_time(
-            "rpi-orcasound-lab", expected_start
-        )
-    )
-    requested_name, requested_clip_start = (
-        datetime_utils.get_clip_name_from_unix_time(
-            "rpi-orcasound-lab", request_unix
-        )
-    )
+    expected_clip_start = datetime.fromtimestamp(
+        expected_start, timezone.utc
+    ).strftime("%Y_%m_%d_%H_%M_%S")
+    expected_name = "rpi-orcasound-lab_" + expected_clip_start
+    requested_clip_start = datetime.fromtimestamp(
+        request_unix, timezone.utc
+    ).strftime("%Y_%m_%d_%H_%M_%S")
 
     stream = _make_stream(
         monkeypatch,
@@ -168,7 +167,9 @@ def test_get_next_clip_returns_playlist_aligned_start(
     if expected_start != request_unix:
         assert clip_start != requested_clip_start
     returned_unix = int(
-        datetime.strptime(clip_start, "%Y_%m_%d_%H_%M_%S").timestamp()
+        datetime.strptime(clip_start, "%Y_%m_%d_%H_%M_%S")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
     )
     assert request_unix <= returned_unix <= request_unix + 60
     assert wav_path == os.path.join(str(tmp_path), expected_name + ".wav")
@@ -203,9 +204,9 @@ def test_get_next_clip_aligned_request_matches_segment_start(
         audio_offset=audio_offset,
     )
     _, clip_start, _ = stream.get_next_clip()
-    _, expected_clip_start = datetime_utils.get_clip_name_from_unix_time(
-        "rpi-orcasound-lab", expected_start
-    )
+    expected_clip_start = datetime.fromtimestamp(
+        expected_start, timezone.utc
+    ).strftime("%Y_%m_%d_%H_%M_%S")
     assert clip_start == expected_clip_start
 
 
@@ -226,3 +227,92 @@ def test_get_next_clip_returns_none_when_playlist_too_short(
     assert wav_path is None
     assert clip_start is None
     assert clip_end is None
+
+
+@pytest.mark.tests
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="requires time.tzset")
+@pytest.mark.parametrize(
+    "host_timezone", ["UTC", "America/Los_Angeles", "Asia/Tokyo"]
+)
+@pytest.mark.parametrize(
+    "output_timezone,expected",
+    [
+        (None, ["2025_11_02_08_59_02", "2025_11_02_09_00_02"]),
+        (timezone.utc, ["2025_11_02_08_59_02", "2025_11_02_09_00_02"]),
+        (
+            ZoneInfo("America/Los_Angeles"),
+            ["2025_11_02_01_59_02", "2025_11_02_01_00_02"],
+        ),
+        (
+            pytz.timezone("US/Pacific"),
+            ["2025_11_02_01_59_02", "2025_11_02_01_00_02"],
+        ),
+        (
+            ZoneInfo("Asia/Kolkata"),
+            ["2025_11_02_14_29_02", "2025_11_02_14_30_02"],
+        ),
+    ],
+)
+def test_clip_timezone_and_sequential_start_across_dst(
+    monkeypatch, tmp_path, host_timezone, output_timezone, expected
+):
+    folder_epoch = int(
+        datetime(2025, 11, 2, 8, 59, tzinfo=timezone.utc).timestamp()
+    )
+    with monkeypatch.context() as environment:
+        environment.setenv("TZ", host_timezone)
+        time.tzset()
+        try:
+            stream = _make_stream(
+                monkeypatch,
+                tmp_path,
+                folder_epoch,
+                folder_epoch + 2,
+                output_timezone=output_timezone,
+            )
+            for index, expected_start in enumerate(expected):
+                wav_path, clip_start, clip_end = stream.get_next_clip()
+                assert clip_start == expected_start
+                assert Path(wav_path).name == (
+                    "rpi-orcasound-lab_" + expected_start + ".wav"
+                )
+                assert clip_end is None
+                assert (
+                    stream.current_clip_start_time
+                    == folder_epoch + 2 + 60 * (index + 1)
+                )
+        finally:
+            environment.undo()
+            time.tzset()
+
+
+@pytest.mark.tests
+def test_demo_clip_preserves_utc_timestamp_and_pacific_filename(
+    monkeypatch, tmp_path
+):
+    folder_epoch = 1700000000
+    stream = _make_stream(
+        monkeypatch, tmp_path, folder_epoch, folder_epoch + 2
+    )
+    demo_time = datetime(2025, 11, 6, 8, 1, 43)
+    wav_path, clip_start, clip_end = stream.get_next_clip(demo_time)
+
+    assert clip_start == "2025-11-06T08:01:43Z"
+    assert (
+        Path(wav_path).name == "rpi-orcasound-lab_2025_11_06_00_01_43_PST.wav"
+    )
+    assert clip_end == demo_time
+
+
+@pytest.mark.tests
+@pytest.mark.parametrize("output_timezone", [None, "US/Pacific"])
+def test_invalid_output_timezone_rejected(tmp_path, output_timezone):
+    with pytest.raises(TypeError, match="output_timezone"):
+        DateRangeHLSStream(
+            "https://s3-us-west-2.amazonaws.com/bucket/folder",
+            60,
+            0,
+            60,
+            str(tmp_path),
+            output_timezone=output_timezone,
+        )
