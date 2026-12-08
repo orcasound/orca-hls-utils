@@ -269,6 +269,7 @@ def test_clip_timezone_and_sequential_start_across_dst(
                 folder_epoch,
                 folder_epoch + 2,
                 output_timezone=output_timezone,
+                end_unix=folder_epoch + 122,
             )
             for index, expected_start in enumerate(expected):
                 wav_path, clip_start, clip_end = stream.get_next_clip()
@@ -347,9 +348,9 @@ def test_get_next_clip_before_first_folder(monkeypatch, tmp_path):
     )
 
     wav_path, clip_start, _ = stream.get_next_clip()
-    _, expected_start = datetime_utils.get_clip_name_from_unix_time(
-        "rpi-orcasound-lab", folder_epoch + stream.audio_offset
-    )
+    expected_start = datetime.fromtimestamp(
+        folder_epoch + stream.audio_offset, timezone.utc
+    ).strftime("%Y_%m_%d_%H_%M_%S")
     assert clip_start == expected_start
     assert Path(wav_path).read_bytes() == b"RIFF"
     assert stream.is_stream_over()
@@ -418,8 +419,8 @@ def test_get_next_clip_advances_to_next_folder(
     assert not stream.is_stream_over()
     assert stream.current_clip_start_time == next_folder
     wav_path, clip_start, _ = stream.get_next_clip()
-    _, expected_start = datetime_utils.get_clip_name_from_unix_time(
-        "rpi-orcasound-lab", next_folder + stream.audio_offset
-    )
+    expected_start = datetime.fromtimestamp(
+        next_folder + stream.audio_offset, timezone.utc
+    ).strftime("%Y_%m_%d_%H_%M_%S")
     assert clip_start == expected_start
     assert Path(wav_path).read_bytes() == b"RIFF"
