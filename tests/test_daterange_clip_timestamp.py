@@ -147,7 +147,7 @@ def test_get_next_clip_returns_playlist_aligned_start(
     expected_clip_start = datetime.fromtimestamp(
         expected_start, timezone.utc
     ).strftime("%Y_%m_%d_%H_%M_%S")
-    expected_name = "rpi-orcasound-lab_" + expected_clip_start
+    expected_name = "rpi-orcasound-lab_" + expected_clip_start + "_UTC"
     requested_clip_start = datetime.fromtimestamp(
         request_unix, timezone.utc
     ).strftime("%Y_%m_%d_%H_%M_%S")
