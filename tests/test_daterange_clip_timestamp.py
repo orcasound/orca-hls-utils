@@ -265,7 +265,12 @@ def test_get_next_clip_ends_stream_when_last_playlist_cannot_supply_clip(
     ],
 )
 def test_clip_timezone_and_sequential_start_across_dst(
-    monkeypatch, tmp_path, host_timezone, output_timezone, expected, expected_timezone_names,
+    monkeypatch,
+    tmp_path,
+    host_timezone,
+    output_timezone,
+    expected,
+    expected_timezone_names,
 ):
     folder_epoch = int(
         datetime(2025, 11, 2, 8, 59, tzinfo=timezone.utc).timestamp()
