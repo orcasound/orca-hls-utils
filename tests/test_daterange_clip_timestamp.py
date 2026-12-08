@@ -235,26 +235,37 @@ def test_get_next_clip_ends_stream_when_last_playlist_cannot_supply_clip(
     "host_timezone", ["UTC", "America/Los_Angeles", "Asia/Tokyo"]
 )
 @pytest.mark.parametrize(
-    "output_timezone,expected",
+    "output_timezone,expected,expected_timezone_names",
     [
-        (None, ["2025_11_02_08_59_02", "2025_11_02_09_00_02"]),
-        (timezone.utc, ["2025_11_02_08_59_02", "2025_11_02_09_00_02"]),
+        (
+            None,
+            ["2025_11_02_08_59_02", "2025_11_02_09_00_02"],
+            ["UTC", "UTC"],
+        ),
+        (
+            timezone.utc,
+            ["2025_11_02_08_59_02", "2025_11_02_09_00_02"],
+            ["UTC", "UTC"],
+        ),
         (
             ZoneInfo("America/Los_Angeles"),
             ["2025_11_02_01_59_02", "2025_11_02_01_00_02"],
+            ["PDT", "PST"],
         ),
         (
             pytz.timezone("US/Pacific"),
             ["2025_11_02_01_59_02", "2025_11_02_01_00_02"],
+            ["PDT", "PST"],
         ),
         (
             ZoneInfo("Asia/Kolkata"),
             ["2025_11_02_14_29_02", "2025_11_02_14_30_02"],
+            ["IST", "IST"],
         ),
     ],
 )
 def test_clip_timezone_and_sequential_start_across_dst(
-    monkeypatch, tmp_path, host_timezone, output_timezone, expected
+    monkeypatch, tmp_path, host_timezone, output_timezone, expected, expected_timezone_names,
 ):
     folder_epoch = int(
         datetime(2025, 11, 2, 8, 59, tzinfo=timezone.utc).timestamp()
@@ -275,7 +286,11 @@ def test_clip_timezone_and_sequential_start_across_dst(
                 wav_path, clip_start, clip_end = stream.get_next_clip()
                 assert clip_start == expected_start
                 assert Path(wav_path).name == (
-                    "rpi-orcasound-lab_" + expected_start + ".wav"
+                    "rpi-orcasound-lab_"
+                    + expected_start
+                    + "_"
+                    + expected_timezone_names[index]
+                    + ".wav"
                 )
                 assert clip_end is None
                 assert (

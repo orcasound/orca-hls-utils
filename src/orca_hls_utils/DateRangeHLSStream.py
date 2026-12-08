@@ -202,12 +202,16 @@ class DateRangeHLSStream:
             + self.audio_offset
         )
         actual_start_seconds = end_seconds - self.polling_interval_in_seconds
-        clip_start_time = datetime.fromtimestamp(
+        clip_start_datetime = datetime.fromtimestamp(
             int(round(actual_start_seconds)), self.output_timezone
-        ).strftime("%Y_%m_%d_%H_%M_%S")
+        )
+        clip_start_time = clip_start_datetime.strftime("%Y_%m_%d_%H_%M_%S")
+        timezone_name = clip_start_datetime.strftime("%Z")
         clipname = "{}_{}".format(
             self.folder_name.replace("_", "-"), clip_start_time
         )
+        if timezone_name:
+            clipname = "{}_{}".format(clipname, timezone_name)
 
         # Can get the whole segment so update the clip_start_time for the next
         # clip
