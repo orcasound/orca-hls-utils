@@ -1,7 +1,6 @@
 import glob
 import json
 import os
-import urllib
 from os.path import dirname
 from urllib.parse import urljoin
 
@@ -9,6 +8,10 @@ import bs4
 import pandas as pd
 import requests
 import tqdm
+
+# (connect, read) timeouts in seconds for download_from_url. The read
+# timeout applies to each wait for data, not to the whole download.
+DOWNLOAD_TIMEOUT = (10, 60)
 
 
 class TqdmUpTo(tqdm.tqdm):
@@ -145,20 +148,36 @@ def fetch_all_metadata(save_dir, whale):
         json.dump(metadata_json, f)
 
 
-def download_from_url(dl_url, dl_dir):
+def download_from_url(dl_url, dl_dir, timeout=DOWNLOAD_TIMEOUT):
     # download only if not already exists
     file_name = os.path.basename(dl_url)
     dl_path = os.path.join(dl_dir, file_name)
     if os.path.isfile(dl_path):
         print("Skipping", file_name, "as it already exists.")
-    else:
-        print("Downloading", file_name)
-        with TqdmUpTo(
-            unit="B", unit_scale=True, miniters=1, desc=dl_url.split("/")[-1]
-        ) as t:  # all optional kwargs
-            urllib.request.urlretrieve(
-                dl_url, filename=dl_path, reporthook=t.update_to
-            )
+        return
+
+    print("Downloading", file_name)
+    # Write to a temporary name so that an interrupted download is not
+    # mistaken for a complete file on the next call.
+    part_path = dl_path + ".part"
+    try:
+        with requests.get(dl_url, stream=True, timeout=timeout) as response:
+            response.raise_for_status()
+            total = int(response.headers.get("Content-Length", 0)) or None
+            with TqdmUpTo(
+                unit="B",
+                unit_scale=True,
+                miniters=1,
+                desc=dl_url.split("/")[-1],
+                total=total,
+            ) as t, open(part_path, "wb") as f:
+                for chunk in response.iter_content(chunk_size=8192):
+                    f.write(chunk)
+                    t.update(len(chunk))
+        os.replace(part_path, dl_path)
+    finally:
+        if os.path.exists(part_path):
+            os.remove(part_path)
 
 
 def download_all_cuts(save_dir, whale, wav_dir):
