@@ -227,8 +227,8 @@ def test_get_next_clip_ends_stream_when_last_playlist_cannot_supply_clip(
     assert stream.is_stream_over()
     assert stream.get_next_clip() == (None, None, None)
     assert not list(tmp_path.iterdir())
-    
-    
+
+
 @pytest.mark.tests
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="requires time.tzset")
 @pytest.mark.parametrize(
@@ -317,7 +317,7 @@ def test_invalid_output_timezone_rejected(tmp_path, output_timezone):
             output_timezone=output_timezone,
         )
 
-        
+
 @pytest.mark.tests
 def test_get_next_clip_with_no_folders(monkeypatch, tmp_path):
     folder_epoch = 1700000000
