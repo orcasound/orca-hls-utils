@@ -4,7 +4,7 @@ import shutil
 
 # import sys
 import time
-from datetime import datetime  # , timedelta
+from datetime import datetime, tzinfo
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -15,7 +15,7 @@ import m3u8
 # from botocore.config import Config
 from pytz import timezone
 
-from . import datetime_utils, s3_utils, scraper
+from . import s3_utils, scraper
 
 
 def get_readable_clipname(hydrophone_id, cliptime_utc):
@@ -40,6 +40,8 @@ class DateRangeHLSStream:
                polling interval before pulling
     audio_offset: delay in seconds after stream_id before first audio
                   clip was started
+    output_timezone: tzinfo used for clip timestamps and filenames,
+                     defaults to UTC
     """
 
     def __init__(
@@ -52,8 +54,12 @@ class DateRangeHLSStream:
         overwrite_output=False,
         real_time=False,
         audio_offset=2,
+        output_timezone=timezone("UTC"),
     ):
         """ """
+
+        if not isinstance(output_timezone, tzinfo):
+            raise TypeError("output_timezone must be a datetime.tzinfo")
 
         # Get all necessary data and create index
         self.stream_base = stream_base
@@ -64,6 +70,7 @@ class DateRangeHLSStream:
         self.overwrite_output = overwrite_output
         self.real_time = real_time
         self.audio_offset = audio_offset
+        self.output_timezone = output_timezone
 
         # Create wav dir if necessary
         Path(self.wav_dir).mkdir(parents=True, exist_ok=True)
@@ -166,9 +173,7 @@ class DateRangeHLSStream:
         # calculate the start index by computing the current time - start of
         # current folder
         time_since_folder_start = (
-            datetime_utils.get_difference_between_times_in_seconds(
-                self.current_clip_start_time, current_folder
-            )
+            int(self.current_clip_start_time) - current_folder
         )
 
         # Currently there is a delay between the stream_id time and
@@ -197,22 +202,24 @@ class DateRangeHLSStream:
             + self.audio_offset
         )
         actual_start_seconds = end_seconds - self.polling_interval_in_seconds
-        (
-            clipname,
-            clip_start_time,
-        ) = datetime_utils.get_clip_name_from_unix_time(
-            self.folder_name.replace("_", "-"),
-            int(round(actual_start_seconds)),
+        clip_start_datetime = datetime.fromtimestamp(
+            int(round(actual_start_seconds)), self.output_timezone
         )
+        clip_start_time = clip_start_datetime.strftime("%Y_%m_%d_%H_%M_%S")
+        timezone_name = clip_start_datetime.strftime("%Z")
+        clipname = "{}_{}".format(
+            self.folder_name.replace("_", "-"), clip_start_time
+        )
+        if timezone_name:
+            clipname = "{}_{}".format(clipname, timezone_name)
 
         # Can get the whole segment so update the clip_start_time for the next
         # clip
         # We do this before we actually do the pulling in case there is a
         # problem with this clip
         self.current_clip_start_time = (
-            datetime_utils.add_interval_to_unix_time(
-                self.current_clip_start_time, self.polling_interval_in_seconds
-            )
+            int(self.current_clip_start_time)
+            + self.polling_interval_in_seconds
         )
 
         # Create tmp path to hold .ts segments

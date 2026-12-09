@@ -9,7 +9,7 @@ from Orcasound hydrophone streams within a specific date range.
 
 import os
 import shutil
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -406,8 +406,7 @@ def test_overwrite_output_true(default_stream_base):
         (
             # Time not on a segment boundary. Returned clip start must be the
             # playlist-aligned segment start, within
-            # [request, request + 60s]. Filename timezone consistency is
-            # tracked separately (issue #47).
+            # [request, request + 60s].
             datetime(
                 2025, 11, 6, 0, 1, 43, tzinfo=ZoneInfo("America/Los_Angeles")
             ),
@@ -462,7 +461,9 @@ def test_get_next_clip_specific_times(
         assert clip_start is not None
         assert clip_end is None
         returned_unix = int(
-            datetime.strptime(clip_start, "%Y_%m_%d_%H_%M_%S").timestamp()
+            datetime.strptime(clip_start, "%Y_%m_%d_%H_%M_%S")
+            .replace(tzinfo=timezone.utc)
+            .timestamp()
         )
         assert start_unix_time <= returned_unix <= start_unix_time + 60
     finally:
