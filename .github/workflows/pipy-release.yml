@@ -4,12 +4,48 @@ on:
   # release:
   #  types: [published]
   workflow_dispatch:
+  
 
 jobs:
+  test-testpypi:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+        
+    - name: Install ffmpeg (Ubuntu)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg
+
+    - name: Install ffmpeg (Windows)
+      if: runner.os == 'Windows'
+      run: |
+        choco install ffmpeg -y
+    
+    - name: Install package from TestPyPi
+      run: |
+        pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ orca-hls-utils pytest
+
+    - name: Test the installed package
+      run: |
+        rm -rf src orca_hls_utils
+        pytest --import-mode=importlib tests/
+        
+    
   publish:
     runs-on: ubuntu-latest
+    needs: test-testpypi
     steps:
-
       - name: Clean workspace
         run: rm -rf ${{ github.workspace }}/*
       - name: Checkout
