@@ -4,7 +4,7 @@ on:
   # release:
   #  types: [published]
   workflow_dispatch:
-  
+
 
 jobs:
   test-testpypi:
@@ -14,13 +14,13 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        
+
     steps:
     - uses: actions/checkout@v5
     - uses: actions/setup-python@v6
       with:
         python-version: "3.12"
-        
+
     - name: Install ffmpeg (Ubuntu)
       if: runner.os == 'Linux'
       run: |
@@ -31,7 +31,7 @@ jobs:
       if: runner.os == 'Windows'
       run: |
         choco install ffmpeg -y
-    
+
     - name: Install package from TestPyPi
       run: |
         pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ orca-hls-utils pytest
@@ -40,8 +40,8 @@ jobs:
       run: |
         rm -rf src orca_hls_utils
         pytest --import-mode=importlib tests/
-        
-    
+
+
   publish:
     runs-on: ubuntu-latest
     needs: test-testpypi
