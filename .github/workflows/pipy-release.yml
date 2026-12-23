@@ -7,7 +7,7 @@ on:
 
 
 jobs:
-    build-distribution:
+  build-distribution:
     name: Build package
     runs-on: ${{ matrix.os }}
     permissions:
