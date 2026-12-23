@@ -15,7 +15,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        
+
     steps:
     - name: Set up Python
       uses: actions/setup-python@v6
@@ -41,7 +41,7 @@ jobs:
         name: releases
         path: dist
 
-  
+
   test-testpypi:
     runs-on: ${{ matrix.os }}
     permissions:
