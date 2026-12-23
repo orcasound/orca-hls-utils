@@ -7,18 +7,15 @@ on:
 
 
 jobs:
-  build-distribution:
+  build-dist:
     name: Build package
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest]
 
     steps:
     - name: Set up Python
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
@@ -41,6 +38,57 @@ jobs:
         name: releases
         path: dist
 
+  test-dist:
+    name: Test package
+    needs: build-dist
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/setup-python@v7
+      name: Install Python
+      with:
+        python-version: 3.12
+    - uses: actions/download-artifact@v8
+      with:
+        name: releases
+        path: dist
+    - name: List contents of built dist
+      run: |
+        ls -ltrh
+        ls -ltrh dist
+    - name: Check built wheel in a fresh environment
+      run: |
+        python -m venv "$RUNNER_TEMP/test-wheel"
+        "$RUNNER_TEMP/test-wheel/bin/python" -m pip install --upgrade pip
+        "$RUNNER_TEMP/test-wheel/bin/python" -m pip install dist/*.whl
+        "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; print(orca_hls_utils.__version__)"
+        if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
+          EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-wheel/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
+        fi
+
+    - name: Check built source distribution in a fresh environment
+      run: |
+        python -m venv "$RUNNER_TEMP/test-source"
+        "$RUNNER_TEMP/test-source/bin/python" -m pip install --upgrade pip
+        "$RUNNER_TEMP/test-source/bin/python" -m pip install dist/*.tar.gz
+        "$RUNNER_TEMP/test-source/bin/python" -c "import orca_hls_utils; print(orca_hls_utils.__version__)"
+        if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
+          EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-source/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
+        fi
+
+  testpipy:
+    needs: test-dist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          user: __token__
+          password: ${{ secrets.TEST_PYPI_API_TOKEN }}
+          repository-url: https://test.pypi.org/legacy/
 
   test-testpypi:
     runs-on: ${{ matrix.os }}
