@@ -1,0 +1,178 @@
+name: Publish Python package
+
+# This action consist of several stages to publish the package to PyPI
+
+# 1. build-dist: builds the distribution and uploads as an artifact
+# 2. test-dist: downloads the artifact, installs from it, and runs import orca_hls_utils statement
+# 3. testpypi: publishes to TestPyPI
+# 4. test-testpypi: installs from the testpypi version and runs the tests (tests are checked out from the latest version on github)
+# 5. publish: publish to PyPI
+
+# Each step depends on the previous.
+
+
+
+on:
+  # release:
+  #  types: [published]
+  push:
+    branches:
+      - update-publish-pypi-to-test-testpypi
+
+  workflow_dispatch:
+
+
+
+jobs:
+  build-dist:
+    name: Build package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    - uses: actions/checkout@v7
+
+    - name: Install build tool
+      run: python -m pip install --upgrade pip build twine
+
+    - name: Clean old builds
+      run: rm -rf dist build *.egg-info
+
+    - name: Build source distribution
+      run: |
+        python -m build
+        python -m twine check dist/*
+        echo ""
+        echo "Generated files:"
+        ls -lh dist/
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: releases
+        path: dist
+
+  test-dist:
+    name: Test package
+    needs: build-dist
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/setup-python@v7
+      name: Install Python
+      with:
+        python-version: "3.12"
+    - uses: actions/download-artifact@v8
+      with:
+        name: releases
+        path: dist
+    - name: List contents of built dist
+      run: |
+        ls -ltrh
+        ls -ltrh dist
+    - name: Check built wheel in a fresh environment
+      run: |
+        python -m venv "$RUNNER_TEMP/test-wheel"
+        "$RUNNER_TEMP/test-wheel/bin/python" -m pip install --upgrade pip
+        "$RUNNER_TEMP/test-wheel/bin/python" -m pip install dist/*.whl
+        "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; from importlib.metadata import version; print(version('orca-hls-utils'))"
+        if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
+          EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-wheel/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
+        fi
+
+    - name: Check built source distribution in a fresh environment
+      run: |
+        python -m venv "$RUNNER_TEMP/test-source"
+        "$RUNNER_TEMP/test-source/bin/python" -m pip install --upgrade pip
+        "$RUNNER_TEMP/test-source/bin/python" -m pip install dist/*.tar.gz
+        "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; from importlib.metadata import version; print(version('orca-hls-utils'))"
+        if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
+          EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-source/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
+        fi
+
+  testpypi:
+    name: Publish to TestPyPi
+    needs: test-dist
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: releases
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          user: __token__
+          password: ${{ secrets.TEST_PYPI_API_TOKEN }}
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
+
+  test-testpypi:
+    name: Test TestPyPI
+    needs: testpypi
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    - name: Install ffmpeg (Ubuntu)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg
+
+    - name: Install ffmpeg (Windows)
+      if: runner.os == 'Windows'
+      run: |
+        choco install ffmpeg -y
+
+    - name: Install package from TestPyPi
+      run: |
+        VERSION=$(basename dist/*.whl | cut -d- -f2)
+        echo "Waiting for orca-hls-utils==$VERSION on TestPyPI"
+        for attempt in $(seq 1 10); do
+          if pip install --no-cache-dir \
+              --index-url https://test.pypi.org/simple/ \
+              --extra-index-url https://pypi.org/simple/ \
+              "orca-hls-utils==$VERSION" pytest; then
+            exit 0
+          fi
+          echo "Attempt $attempt failed; retrying in 30s"
+          sleep 30
+        done
+        echo "orca-hls-utils==$VERSION never became installable" >&2
+        exit 1
+
+    - name: Test the installed package
+      run: |
+        pytest --import-mode=importlib tests/
+
+
+  publish:
+    name: Publish to PyPI
+    runs-on: ubuntu-latest
+    needs: test-testpypi
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: releases
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}
