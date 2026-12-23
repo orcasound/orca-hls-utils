@@ -17,7 +17,9 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v7
       with:
-        python-version: '3.12'
+        python-version: "3.12"
+
+    - uses: actions/checkout@v7
 
     - name: Install build tool
       run: python -m pip install --upgrade pip build twine
@@ -46,7 +48,7 @@ jobs:
     - uses: actions/setup-python@v7
       name: Install Python
       with:
-        python-version: 3.12
+        python-version: "3.12"
     - uses: actions/download-artifact@v8
       with:
         name: releases
@@ -75,13 +77,13 @@ jobs:
           EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-source/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
         fi
 
-  testpipy:
+  testpypi:
     needs: test-dist
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: dist
+          name: releases
           path: dist/
 
       - uses: pypa/gh-action-pypi-publish@v1.14.3
@@ -91,6 +93,7 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   test-testpypi:
+    needs: testpypi
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -99,8 +102,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
 
     steps:
-    - uses: actions/checkout@v5
-    - uses: actions/setup-python@v6
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
       with:
         python-version: "3.12"
 
@@ -121,7 +124,6 @@ jobs:
 
     - name: Test the installed package
       run: |
-        rm -rf src orca_hls_utils
         pytest --import-mode=importlib tests/
 
 
@@ -131,7 +133,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dist
+          name: releases
           path: dist/
 
       - name: Publish to PyPI
