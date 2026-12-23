@@ -5,7 +5,7 @@ on:
   #  types: [published]
   push:
     branches:
-      update-publish-pypi-to-test-testpype
+      - update-publish-pypi-to-test-testpypi
 
   workflow_dispatch:
 
