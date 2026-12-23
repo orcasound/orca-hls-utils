@@ -113,7 +113,7 @@ jobs:
           skip-existing: true
 
   test-testpypi:
-    name: Test TestPyPI 
+    name: Test TestPyPI
     needs: testpypi
     runs-on: ${{ matrix.os }}
     permissions:
