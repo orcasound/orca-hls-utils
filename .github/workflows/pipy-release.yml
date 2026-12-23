@@ -67,7 +67,7 @@ jobs:
         python -m venv "$RUNNER_TEMP/test-wheel"
         "$RUNNER_TEMP/test-wheel/bin/python" -m pip install --upgrade pip
         "$RUNNER_TEMP/test-wheel/bin/python" -m pip install dist/*.whl
-        "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; print(orca_hls_utils.__version__)"
+        "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; from importlib.metadata import version; print(version('orca-hls-utils'))"
         if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
           EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-wheel/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
         fi
@@ -77,7 +77,7 @@ jobs:
         python -m venv "$RUNNER_TEMP/test-source"
         "$RUNNER_TEMP/test-source/bin/python" -m pip install --upgrade pip
         "$RUNNER_TEMP/test-source/bin/python" -m pip install dist/*.tar.gz
-        "$RUNNER_TEMP/test-source/bin/python" -c "import orca_hls_utils; print(orca_hls_utils.__version__)"
+        "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; from importlib.metadata import version; print(version('orca-hls-utils'))"
         if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
           EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-source/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
         fi
