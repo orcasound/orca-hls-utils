@@ -7,6 +7,41 @@ on:
 
 
 jobs:
+    build-distribution:
+    name: Build package
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        
+    steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+
+    - name: Install build tool
+      run: python -m pip install --upgrade pip build twine
+
+    - name: Clean old builds
+      run: rm -rf dist build *.egg-info
+
+    - name: Build source distribution
+      run: |
+        python -m build
+        python -m twine check dist/*
+        echo ""
+        echo "Generated files:"
+        ls -lh dist/
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: releases
+        path: dist
+
+  
   test-testpypi:
     runs-on: ${{ matrix.os }}
     permissions:
