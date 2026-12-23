@@ -1,5 +1,17 @@
 name: Publish Python package
 
+# This action consist of several stages to publish the package to PyPI
+
+# 1. build-dist: builds the distribution and uploads as an artifact
+# 2. test-dist: downloads the artifact, installs from it, and runs import orca_hls_utils statement
+# 3. testpypi: publishes to TestPyPI
+# 4. test-testpypi: installs from the testpypi version and runs the tests (tests are checked out from the latest version on github)
+# 5. publish: publish to PyPI
+
+# Each step depends on the previous.
+
+
+
 on:
   # release:
   #  types: [published]
@@ -83,6 +95,7 @@ jobs:
         fi
 
   testpypi:
+    name: Publish to TestPyPi
     needs: test-dist
     runs-on: ubuntu-latest
     if: github.event_name == 'release'
@@ -100,6 +113,7 @@ jobs:
           skip-existing: true
 
   test-testpypi:
+    name: Test TestPyPI 
     needs: testpypi
     runs-on: ${{ matrix.os }}
     permissions:
@@ -148,6 +162,7 @@ jobs:
 
 
   publish:
+    name: Publish to PyPI
     runs-on: ubuntu-latest
     needs: test-testpypi
     steps:
