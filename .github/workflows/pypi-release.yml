@@ -37,7 +37,7 @@ jobs:
         python-version: "3.12"
 
     - uses: actions/checkout@v7
-    - name: Push version tag 
+    - name: Push version tag
       env:
         TAG: "0.1.0-rc.1"
       run: |
