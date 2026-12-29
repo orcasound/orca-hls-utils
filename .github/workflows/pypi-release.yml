@@ -175,7 +175,7 @@ jobs:
         with:
           name: releases
           path: dist/
-      if: !github.event.release.prerelease 
+      if: !github.event.release.prerelease
       - uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           user: __token__
