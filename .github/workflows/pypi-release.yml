@@ -175,7 +175,7 @@ jobs:
         with:
           name: releases
           path: dist/
-      
+
       - uses: pypa/gh-action-pypi-publish@v1.14.3
         if: ${{ !contains(github.ref_name, 'rc') }}
         with:
