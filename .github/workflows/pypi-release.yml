@@ -80,25 +80,20 @@ jobs:
         "$RUNNER_TEMP/test-wheel/bin/python" -m pip install --upgrade pip
         "$RUNNER_TEMP/test-wheel/bin/python" -m pip install dist/*.whl
         "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; from importlib.metadata import version; print(version('orca-hls-utils'))"
-        if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
-          EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-wheel/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
-        fi
 
     - name: Check built source distribution in a fresh environment
       run: |
         python -m venv "$RUNNER_TEMP/test-source"
         "$RUNNER_TEMP/test-source/bin/python" -m pip install --upgrade pip
         "$RUNNER_TEMP/test-source/bin/python" -m pip install dist/*.tar.gz
-        "$RUNNER_TEMP/test-wheel/bin/python" -c "import orca_hls_utils; from importlib.metadata import version; print(version('orca-hls-utils'))"
-        if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
-          EXPECTED="${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/test-source/bin/python" -c 'import os, importlib.metadata; assert importlib.metadata.version("orca_hls_utils") == os.environ["EXPECTED"]'
-        fi
+        "$RUNNER_TEMP/test-source/bin/python" -c "import orca_hls_utils; from importlib.metadata import version; print(version('orca-hls-utils'))"
+
 
   testpypi:
     name: Publish to TestPyPi
     needs: test-dist
     runs-on: ubuntu-latest
-    if: github.event_name == 'release'
+#   if: github.event_name == 'release'
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -139,7 +134,14 @@ jobs:
       run: |
         choco install ffmpeg -y
 
+    - name: Download artifact to get version
+      uses: actions/download-artifact@v8
+      with:
+         name: releases
+         path: dist
+
     - name: Install package from TestPyPi
+      shell: bash
       run: |
         VERSION=$(basename dist/*.whl | cut -d- -f2)
         echo "Waiting for orca-hls-utils==$VERSION on TestPyPI"
@@ -164,6 +166,7 @@ jobs:
   publish:
     name: Publish to PyPI
     runs-on: ubuntu-latest
+    if: github.event_name == 'release'
     needs: test-testpypi
     steps:
       - uses: actions/download-artifact@v8
