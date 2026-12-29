@@ -168,15 +168,16 @@ jobs:
   publish:
     name: Publish to PyPI
     runs-on: ubuntu-latest
-    if: ${{ !github.event.release.prerelease }}
+    if: github.event_name == 'release'
     needs: test-testpypi
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: releases
           path: dist/
-      if: !github.event.release.prerelease
+      
       - uses: pypa/gh-action-pypi-publish@v1.14.3
+        if: ${{ !contains(github.ref_name, 'rc') }}
         with:
           user: __token__
           password: ${{ secrets.PYPI_API_TOKEN }}
