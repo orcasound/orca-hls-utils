@@ -168,7 +168,7 @@ jobs:
   publish:
     name: Publish to PyPI
     runs-on: ubuntu-latest
-    if: github.event_name == 'release'
+    if: ${{ !github.event.release.prerelease }}
     needs: test-testpypi
     steps:
       - uses: actions/download-artifact@v8
